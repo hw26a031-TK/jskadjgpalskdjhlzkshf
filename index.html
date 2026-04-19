@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Stellar Jazz Symphony - Final Session</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #020617;
+            touch-action: none;
+            font-family: sans-serif;
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas {
+            background: radial-gradient(circle at center, #0f172a 0%, #020617 100%);
+            box-shadow: 0 0 60px rgba(0, 0, 0, 0.9);
+            max-width: 100%;
+            max-height: 100%;
+            border: 1px solid #1e293b;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            color: #fbbf24;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+        }
+        .hud-text {
+            text-shadow: 0 0 10px rgba(251, 191, 36, 0.3);
+            letter-spacing: 0.05em;
+            font-size: 0.8rem;
+            opacity: 0.8;
+        }
+        #message-overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            pointer-events: auto;
+            background: rgba(2, 6, 23, 0.9);
+            padding: 2rem;
+            border: 1px solid #fbbf24;
+            color: #fbbf24;
+            display: none;
+            backdrop-filter: blur(8px);
+            z-index: 100;
+        }
+        .jazz-button {
+            border: 1px solid #fbbf24;
+            color: #fbbf24;
+            padding: 8px 30px;
+            background: transparent;
+            transition: all 0.3s;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+        .jazz-button:hover {
+            background: #fbbf24;
+            color: #020617;
+        }
+        #life-container, #bomb-container {
+            display: flex;
+            gap: 4px;
+            margin-top: 4px;
+        }
+        .life-star {
+            width: 12px;
+            height: 12px;
+            background: #fbbf24;
+            clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+        }
+        .bomb-star {
+            width: 12px;
+            height: 12px;
+            background: #60a5fa;
+            clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+        }
+        #bomb-btn {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            background: rgba(30, 41, 59, 0.6);
+            border: 2px solid #60a5fa;
+            color: #60a5fa;
+            font-weight: bold;
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(4px);
+        }
+        #bomb-btn:active {
+            transform: scale(0.9);
+            background: #60a5fa;
+            color: #020617;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui-layer">
+        <div class="flex justify-between items-start">
+            <div>
+                <div class="hud-text">Score: <span id="score-val">0</span></div>
+                <div class="hud-text flex items-center gap-2">Life: <div id="life-container"></div></div>
+                <div class="hud-text flex items-center gap-2">Bomb: <div id="bomb-container"></div></div>
+                <div class="hud-text">Power: <span id="power-val">1</span> / 5</div>
+            </div>
+            <div id="boss-hud" class="opacity-0 transition-opacity duration-1000">
+                <div class="w-48 h-1 bg-slate-900 border border-slate-700">
+                    <div id="boss-hp-bar" class="h-full bg-red-500 w-full transition-all duration-200"></div>
+                </div>
+                <div id="boss-phase-name" class="text-[10px] text-red-500 text-right mt-1 font-bold">STREAMS OF JAZZ</div>
+            </div>
+        </div>
+        <button id="bomb-btn">BOMB</button>
+    </div>
+
+    <div id="message-overlay" style="display: block;">
+        <div id="overlay-content">
+            <button id="start-btn" class="jazz-button">HARD SESSION START</button>
+            <p class="text-[10px] mt-4 opacity-50">移動: 矢印キー or ドラッグ / 低速: Shift</p>
+            <p class="text-[10px] mt-1 opacity-50">ボム: Xキー / 開始: Space or Enter</p>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score-val');
+    const powerEl = document.getElementById('power-val');
+    const lifeContainer = document.getElementById('life-container');
+    const bombContainer = document.getElementById('bomb-container');
+    const bossHpBar = document.getElementById('boss-hp-bar');
+    const bossHud = document.getElementById('boss-hud');
+    const bossPhaseName = document.getElementById('boss-phase-name');
+    const messageOverlay = document.getElementById('message-overlay');
+    const startBtn = document.getElementById('start-btn');
+    const bombBtn = document.getElementById('bomb-btn');
+
+    const bgm = new Audio('https://raw.githubusercontent.com/hw26a031-TK/nice-to-meet-you-/main/koiiro_jazz_a.mp3');
+    bgm.loop = true;
+    bgm.volume = 0.4;
+
+    const CANVAS_WIDTH = 480;
+    const CANVAS_HEIGHT = 640;
+
+    let gameState = 'START';
+    let score = 0;
+    let power = 1;
+    let lives = 3;
+    let bombs = 2; 
+    let nextExtendScore = 50000;
+    let player = { 
+        x: 240, y: 520, inputX: 240, inputY: 520, 
+        active: true, isShooting: false, angle: 0, speed: 6.0,
+        invincible: 0, bombActive: 0
+    };
+    let bullets = [], enemyBullets = [], enemies = [], particles = [], starField = [], items = [], playerBombs = [];
+    
+    let bossLaser = { 
+        active: false, 
+        charging: 0, 
+        duration: 0, 
+        x: 0, 
+        width: 180, 
+        isSpecial: false 
+    };
+
+    const keys = {};
+    window.addEventListener('keydown', e => { 
+        keys[e.code] = true; 
+        if (gameState === 'PLAYING') {
+            player.isShooting = true;
+            if (e.code === 'KeyX') useBomb();
+        } else if (e.code === 'Space' || e.code === 'Enter') {
+            if (gameState === 'START') {
+                initGame();
+            } else if (gameState === 'OVER' || gameState === 'VICTORY') {
+                location.reload();
+            }
+        }
+    });
+    window.addEventListener('keyup', e => { 
+        keys[e.code] = false;
+        if (!Object.values(keys).some(v => v)) player.isShooting = false;
+    });
+
+    bombBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (gameState === 'PLAYING') useBomb();
+    });
+
+    let stageTimer = 0;
+    let phase = 'STREAMS';
+    let boss = { x: 240, y: -100, hp: 12000, maxHp: 12000, active: false, timer: 0, secondPhase: false };
+
+    for(let i=0; i<60; i++) {
+        starField.push({ x: Math.random() * CANVAS_WIDTH, y: Math.random() * CANVAS_HEIGHT, size: Math.random() * 1.2, speed: Math.random() * 0.8 + 0.2, opacity: Math.random() * 0.3 + 0.1 });
+    }
+
+    function resize() {
+        const scale = Math.min(window.innerWidth / CANVAS_WIDTH, window.innerHeight / CANVAS_HEIGHT);
+        canvas.width = CANVAS_WIDTH; canvas.height = CANVAS_HEIGHT;
+        canvas.style.width = (CANVAS_WIDTH * scale) + 'px'; canvas.style.height = (CANVAS_HEIGHT * scale) + 'px';
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function updateLifeUI() {
+        lifeContainer.innerHTML = '';
+        for (let i = 0; i < lives; i++) {
+            const star = document.createElement('div');
+            star.className = 'life-star';
+            lifeContainer.appendChild(star);
+        }
+        bombContainer.innerHTML = '';
+        for (let i = 0; i < bombs; i++) {
+            const star = document.createElement('div');
+            star.className = 'bomb-star';
+            bombContainer.appendChild(star);
+        }
+    }
+
+    function drawStar(ctx, x, y, spikes, outerRadius, innerRadius, color, fill = true) {
+        let rot = Math.PI / 2 * 3;
+        let step = Math.PI / spikes;
+        ctx.beginPath();
+        ctx.moveTo(x, y - outerRadius);
+        for (let i = 0; i < spikes; i++) {
+            let px = x + Math.cos(rot) * outerRadius;
+            let py = y + Math.sin(rot) * outerRadius;
+            ctx.lineTo(px, py);
+            rot += step;
+            px = x + Math.cos(rot) * innerRadius;
+            py = y + Math.sin(rot) * innerRadius;
+            ctx.lineTo(px, py);
+            rot += step;
+        }
+        ctx.lineTo(x, y - outerRadius);
+        ctx.closePath();
+        if (fill) { ctx.fillStyle = color; ctx.fill(); } 
+        else { ctx.strokeStyle = color; ctx.stroke(); }
+    }
+
+    function handleInput(e) {
+        if (gameState !== 'PLAYING') return;
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = CANVAS_WIDTH / rect.width;
+        const scaleY = CANVAS_HEIGHT / rect.height;
+        let cx = (e.touches ? e.touches[0].clientX : e.clientX);
+        let cy = (e.touches ? e.touches[0].clientY : e.clientY);
+        player.inputX = (cx - rect.left) * scaleX;
+        player.inputY = (cy - rect.top) * scaleY;
+    }
+    window.addEventListener('mousemove', handleInput);
+    window.addEventListener('touchstart', (e) => { 
+        if(gameState === 'PLAYING') player.isShooting = true; 
+        handleInput(e); 
+    }, {passive: false});
+    window.addEventListener('touchmove', (e) => { 
+        if(gameState === 'PLAYING') e.preventDefault(); 
+        handleInput(e); 
+    }, {passive: false});
+    window.addEventListener('touchend', () => { 
+        if(!Object.values(keys).some(v => v)) player.isShooting = false; 
+    });
+    window.addEventListener('mousedown', () => { 
+        if(gameState === 'PLAYING') player.isShooting = true; 
+    });
+    window.addEventListener('mouseup', () => { 
+        if(!Object.values(keys).some(v => v)) player.isShooting = false; 
+    });
+
+    function initGame() {
+        bgm.currentTime = 0; 
+        bgm.play().catch(() => {});
+        score = 0; power = 1; lives = 3; bombs = 2; nextExtendScore = 50000;
+        scoreEl.innerText = 0; powerEl.innerText = 1;
+        updateLifeUI();
+        bullets = []; enemyBullets = []; enemies = []; particles = []; items = []; playerBombs = [];
+        player.active = true; player.x = 240; player.y = 520; player.inputX = 240; player.inputY = 520;
+        player.invincible = 0; player.bombActive = 0;
+        stageTimer = 0; phase = 'STREAMS';
+        boss.active = false; boss.hp = 12000; boss.y = -100; boss.secondPhase = false;
+        bossLaser.active = false; bossLaser.charging = 0; bossLaser.duration = 0;
+        bossHud.classList.add('opacity-0');
+        bossPhaseName.innerText = "STREAMS OF JAZZ";
+        gameState = 'PLAYING';
+        messageOverlay.style.display = 'none';
+    }
+
+    function useBomb() {
+        if (gameState !== 'PLAYING' || bombs <= 0 || player.bombActive > 0) return;
+        bombs--;
+        updateLifeUI();
+        player.bombActive = 180; 
+        player.invincible = 200;
+        enemyBullets.length = 0; 
+        
+        for (let i = 0; i < 6; i++) {
+            const angle = (i * Math.PI * 2) / 6;
+            playerBombs.push({
+                x: player.x,
+                y: player.y,
+                vx: Math.cos(angle) * 2,
+                vy: Math.sin(angle) * 2,
+                target: null,
+                timer: 0,
+                size: 25
+            });
+        }
+        createDust(player.x, player.y, '#60a5fa', 50);
+    }
+
+    function createDust(x, y, color, count = 5) {
+        for(let i=0; i<count; i++) {
+            particles.push({ x, y, vx: (Math.random()-0.5)*5, vy: (Math.random()-0.5)*5, life: 1.0, color, size: Math.random()*1.5+1 });
+        }
+    }
+
+    function spawnEnemy(type) {
+        if (type === 'SMALL') {
+            enemies.push({ x: Math.random()*CANVAS_WIDTH, y: -20, hp: 40, type: 'SMALL', timer: 0, vx: (Math.random()-0.5)*1.8, vy: 1.4 });
+        } else if (type === 'DISK') {
+            enemies.push({ x: Math.random()*CANVAS_WIDTH, y: -40, hp: 600, type: 'DISK', timer: 0, vx: 0, vy: 0.6 });
+        }
+    }
+
+    function spawnBullet(x, y, angle, speed, color = '#fbbf24', size = 10) {
+        enemyBullets.push({ x, y, vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed, color, size });
+    }
+
+    function onPlayerHit() {
+        if (player.invincible > 0 || player.bombActive > 0 || gameState !== 'PLAYING') return;
+        
+        createDust(player.x, player.y, '#fff', 40);
+        lives--;
+        
+        if (lives < 0) {
+            updateLifeUI();
+            gameOver();
+        } else {
+            bombs = 2; 
+            updateLifeUI();
+            player.invincible = 120;
+            enemyBullets.length = 0;
+            bossLaser.active = false;
+            bossLaser.charging = 0;
+            bossLaser.duration = 0;
+            
+            power = Math.max(1, power - 1);
+            powerEl.innerText = power;
+            player.x = 240; player.y = 520;
+            player.inputX = 240; player.inputY = 520;
+        }
+    }
+
+    function update() {
+        if (gameState !== 'PLAYING') return;
+
+        if (player.invincible > 0) player.invincible--;
+        if (player.bombActive > 0) player.bombActive--;
+
+        for(let i=0; i<starField.length; i++) {
+            const s = starField[i];
+            s.y += s.speed;
+            if (s.y > CANVAS_HEIGHT) { s.y = -5; s.x = Math.random()*CANVAS_WIDTH; }
+        }
+
+        let dx = 0, dy = 0;
+        if (keys['ArrowLeft'] || keys['KeyA']) dx -= 1;
+        if (keys['ArrowRight'] || keys['KeyD']) dx += 1;
+        if (keys['ArrowUp'] || keys['KeyW']) dy -= 1;
+        if (keys['ArrowDown'] || keys['KeyS']) dy += 1;
+
+        if (dx !== 0 || dy !== 0) {
+            const isSlow = keys['ShiftLeft'] || keys['ShiftRight'];
+            const currentSpeed = isSlow ? player.speed * 0.4 : player.speed;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            player.x += (dx / dist) * currentSpeed;
+            player.y += (dy / dist) * currentSpeed;
+            player.inputX = player.x;
+            player.inputY = player.y;
+        } else {
+            player.x += (player.inputX - player.x) * 0.12;
+            player.y += (player.inputY - player.y) * 0.12;
+        }
+
+        player.x = Math.max(10, Math.min(CANVAS_WIDTH-10, player.x));
+        player.y = Math.max(10, Math.min(CANVAS_HEIGHT-10, player.y));
+        player.angle = (player.inputX - player.x) * 0.03;
+
+        if (player.isShooting && stageTimer % 5 === 0) {
+            if (power >= 1) {
+                bullets.push({ x: player.x - 5, y: player.y - 10, vx: 0, vy: -15 });
+                bullets.push({ x: player.x + 5, y: player.y - 10, vx: 0, vy: -15 });
+            }
+            if (power >= 2) {
+                bullets.push({ x: player.x - 12, y: player.y - 5, vx: -1.5, vy: -14 });
+                bullets.push({ x: player.x + 12, y: player.y - 5, vx: 1.5, vy: -14 });
+            }
+            if (power >= 3) {
+                bullets.push({ x: player.x - 18, y: player.y, vx: -3, vy: -13 });
+                bullets.push({ x: player.x + 18, y: player.y, vx: 3, vy: -13 });
+            }
+            if (power >= 4) {
+                bullets.push({ x: player.x, y: player.y - 15, vx: 0, vy: -18, size: 5 });
+            }
+            if (power >= 5) {
+                bullets.push({ x: player.x - 25, y: player.y + 5, vx: -5, vy: -10 });
+                bullets.push({ x: player.x + 25, y: player.y + 5, vx: 5, vy: -10 });
+                bullets.push({ x: player.x - 10, y: player.y - 15, vx: -0.5, vy: -16, size: 3 });
+                bullets.push({ x: player.x + 10, y: player.y - 15, vx: 0.5, vy: -16, size: 3 });
+            }
+        }
+
+        for (let i = playerBombs.length - 1; i >= 0; i--) {
+            let pb = playerBombs[i];
+            pb.timer++;
+            
+            if (!pb.target || (pb.target.hp <= 0 && pb.target !== boss) || (pb.target === boss && !boss.active)) {
+                let minDist = Infinity;
+                if (boss.active && boss.hp > 0) {
+                    pb.target = boss;
+                    minDist = Math.sqrt((pb.x-boss.x)**2 + (pb.y-boss.y)**2);
+                }
+                for (let e of enemies) {
+                    let d = Math.sqrt((pb.x-e.x)**2 + (pb.y-e.y)**2);
+                    if (d < minDist) {
+                        minDist = d;
+                        pb.target = e;
+                    }
+                }
+            }
+
+            if (pb.target) {
+                let angle = Math.atan2(pb.target.y - pb.y, pb.target.x - pb.x);
+                let targetVx = Math.cos(angle) * 7.5;
+                let targetVy = Math.sin(angle) * 7.5;
+                pb.vx += (targetVx - pb.vx) * 0.1;
+                pb.vy += (targetVy - pb.vy) * 0.1;
+            }
+            
+            pb.x += pb.vx;
+            pb.y += pb.vy;
+
+            let hit = false;
+            for (let ei = enemies.length - 1; ei >= 0; ei--) {
+                let e = enemies[ei];
+                let dx = pb.x - e.x, dy = pb.y - e.y;
+                if (dx*dx + dy*dy < (pb.size + 20)**2) {
+                    e.hp -= 150;
+                    hit = true;
+                }
+            }
+            if (boss.active && boss.hp > 0) {
+                let dx = pb.x - boss.x, dy = pb.y - boss.y;
+                if (dx*dx + dy*dy < (pb.size + 40)**2) {
+                    boss.hp -= 20;
+                    hit = true;
+                }
+            }
+
+            if (hit && pb.timer % 5 === 0) {
+                createDust(pb.x, pb.y, '#fff', 2);
+            }
+
+            if (pb.timer > 300 || pb.x < -100 || pb.x > CANVAS_WIDTH+100 || pb.y < -100 || pb.y > CANVAS_HEIGHT+100) {
+                playerBombs.splice(i, 1);
+            }
+        }
+
+        stageTimer++;
+        if (phase === 'STREAMS') {
+            if (stageTimer % 40 === 0) spawnEnemy('SMALL');
+            if (stageTimer % 180 === 0) spawnEnemy('DISK');
+            if (stageTimer > 1800) { 
+                phase = 'BOSS_BATTLE';
+                boss.active = true;
+                bossHud.classList.remove('opacity-0');
+            }
+        }
+
+        for (let i = enemies.length - 1; i >= 0; i--) {
+            let e = enemies[i]; e.timer++; e.x += e.vx; e.y += e.vy;
+            if (e.type === 'SMALL' && e.timer % 70 === 0) {
+                const baseA = Math.PI/2;
+                spawnBullet(e.x, e.y, baseA - 0.2, 2.5, '#fb7185', 10);
+                spawnBullet(e.x, e.y, baseA, 2.5, '#fb7185', 10);
+                spawnBullet(e.x, e.y, baseA + 0.2, 2.5, '#fb7185', 10);
+            }
+            if (e.type === 'DISK' && e.timer % 40 === 0) {
+                for(let j=0; j<10; j++) {
+                    spawnBullet(e.x, e.y, (j*Math.PI*2)/10 + e.timer*0.08, 2.2, '#818cf8', 12);
+                }
+            }
+            if (e.hp <= 0) {
+                createDust(e.x, e.y, '#fbbf24', 15);
+                let itemType = 'SCORE';
+                const rand = Math.random();
+                if (rand < 0.05) itemType = 'BOMB';
+                else if (rand < 0.3) itemType = 'POWER';
+                
+                items.push({ x: e.x, y: e.y, vy: 1.0, type: itemType });
+                score += 200;
+                enemies.splice(i, 1);
+            }
+            else if (e.y > CANVAS_HEIGHT + 50) enemies.splice(i, 1);
+        }
+
+        for (let i = bullets.length - 1; i >= 0; i--) {
+            let b = bullets[i]; 
+            b.x += (b.vx || 0);
+            b.y += b.vy;
+            if (b.y < -20 || b.x < -20 || b.x > CANVAS_WIDTH + 20) { bullets.splice(i, 1); continue; }
+            
+            let removed = false;
+            for(let ei = enemies.length - 1; ei >= 0; ei--) {
+                let e = enemies[ei];
+                let dx = b.x - e.x, dy = b.y - e.y;
+                let hitDist = e.type === 'SMALL' ? 25 : 40;
+                if (dx*dx + dy*dy < hitDist * hitDist) {
+                    e.hp -= (b.size ? 15 + b.size : 12); 
+                    bullets.splice(i, 1); 
+                    removed = true;
+                    break;
+                }
+            }
+            if (!removed && boss.active && boss.hp > 0) {
+                let dx = b.x - boss.x, dy = b.y - boss.y;
+                if (dx*dx + dy*dy < 4900) {
+                    boss.hp -= (b.size ? 8 : 4); score += 20; bullets.splice(i, 1);
+                    if (boss.hp <= 0) victory();
+                }
+            }
+        }
+
+        for (let i = items.length - 1; i >= 0; i--) {
+            let it = items[i];
+            let dx = it.x - player.x, dy = it.y - player.y;
+            let distSq = dx*dx + dy*dy;
+            if (distSq < 16900) { it.x += (player.x - it.x) * 0.15; it.y += (player.y - it.y) * 0.15; }
+            else it.y += it.vy;
+            
+            if (distSq < 625) {
+                if (it.type === 'POWER') {
+                    if (power < 5) { power++; powerEl.innerText = power; createDust(player.x, player.y, '#60a5fa', 20); } 
+                    else score += 2000;
+                } else if (it.type === 'BOMB') {
+                    if (bombs < 5) { bombs++; updateLifeUI(); createDust(player.x, player.y, '#60a5fa', 30); }
+                    else score += 5000;
+                }
+                score += 1000; items.splice(i, 1); 
+            }
+            else if (it.y > CANVAS_HEIGHT) items.splice(i, 1);
+        }
+
+        if (boss.active && boss.hp > 0) {
+            if (boss.y < 130) boss.y += 0.5;
+            boss.timer++;
+            
+            if (!boss.secondPhase && boss.hp < boss.maxHp / 2) {
+                boss.secondPhase = true;
+                bossPhaseName.innerText = "FINAL JAZZ SESSION";
+                createDust(boss.x, boss.y, '#f87171', 50);
+            }
+
+            if (bossLaser.active) {
+                if (boss.secondPhase) {
+                    let targetX = player.x;
+                    let speed = 0.8;
+                    if (boss.x < targetX) boss.x += speed;
+                    if (boss.x > targetX) boss.x -= speed;
+                }
+            } else {
+                boss.x = CANVAS_WIDTH/2 + Math.sin(boss.timer * 0.015) * 140;
+            }
+
+            if (!bossLaser.active || (bossLaser.active && bossLaser.charging === 0)) {
+                if (boss.timer % 4 === 0) {
+                    let a = boss.timer * 0.15;
+                    for(let j=0; j<6; j++) spawnBullet(boss.x, boss.y, a + (j*Math.PI*2/6), 3.0, '#fcd34d', 11);
+                }
+                if (boss.timer % 90 === 0) {
+                    for(let j=0; j<32; j++) spawnBullet(boss.x, boss.y, (j*Math.PI*2)/32, 2.0, '#f472b6', 15);
+                }
+            }
+
+            const laserInterval = boss.secondPhase ? 350 : 500; 
+            if (boss.timer % laserInterval === 0 && !bossLaser.active) {
+                bossLaser.active = true;
+                bossLaser.charging = 120; 
+                bossLaser.duration = boss.secondPhase ? 180 : 120; 
+                bossLaser.x = boss.x;
+                bossLaser.isSpecial = boss.secondPhase;
+            }
+
+            if (bossLaser.active) {
+                if (bossLaser.charging > 0) {
+                    bossLaser.charging--;
+                    bossLaser.x = boss.x;
+                } else if (bossLaser.duration > 0) {
+                    bossLaser.duration--;
+                    bossLaser.x = boss.x;
+                    const laserW = bossLaser.width + Math.sin(bossLaser.duration * 0.5) * 40;
+                    if (player.invincible <= 0 && player.bombActive <= 0 && Math.abs(player.x - bossLaser.x) < (laserW / 2) - 10) {
+                        onPlayerHit();
+                    }
+                    if (stageTimer % 2 === 0) {
+                        createDust(bossLaser.x + (Math.random()-0.5)*laserW, player.y + (Math.random()-0.5)*100, '#fff', 2);
+                    }
+                } else {
+                    bossLaser.active = false;
+                }
+            }
+        }
+
+        for (let i = enemyBullets.length - 1; i >= 0; i--) {
+            let eb = enemyBullets[i]; 
+            eb.x += eb.vx; eb.y += eb.vy;
+            if (eb.y > CANVAS_HEIGHT + 30 || eb.y < -30 || eb.x < -30 || eb.x > CANVAS_WIDTH + 30) { 
+                enemyBullets.splice(i, 1); 
+                continue; 
+            }
+            if (player.invincible <= 0 && player.bombActive <= 0) {
+                let dx = eb.x - player.x, dy = eb.y - player.y;
+                if (dx*dx + dy*dy < 6.25) { onPlayerHit(); break; }
+            }
+        }
+
+        for(let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i]; p.x += p.vx; p.y += p.vy; p.life -= 0.025; 
+            if(p.life <= 0) particles.splice(i, 1);
+        }
+
+        if (score >= nextExtendScore) {
+            lives++; nextExtendScore += 100000; updateLifeUI();
+            createDust(player.x, player.y, '#fbbf24', 30);
+        }
+        scoreEl.textContent = score;
+        bossHpBar.style.width = (boss.hp / boss.maxHp * 100) + '%';
+    }
+
+    function draw() {
+        let shakeX = 0, shakeY = 0;
+        if ((bossLaser.active && bossLaser.charging === 0) || player.bombActive > 0) {
+            shakeX = (Math.random() - 0.5) * (player.bombActive > 0 ? 5 : 8);
+            shakeY = (Math.random() - 0.5) * (player.bombActive > 0 ? 5 : 8);
+        }
+
+        ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        ctx.save();
+        ctx.translate(shakeX, shakeY);
+        
+        ctx.fillStyle = "white";
+        for(let s of starField) { ctx.globalAlpha = s.opacity; ctx.fillRect(s.x, s.y, s.size, s.size); }
+        ctx.globalAlpha = 1.0;
+
+        if (bossLaser.active) {
+            if (bossLaser.charging > 0) {
+                ctx.strokeStyle = bossLaser.isSpecial ? 'rgba(239, 68, 68, 0.7)' : 'rgba(251, 191, 36, 0.5)';
+                ctx.lineWidth = 10; ctx.setLineDash([15, 15]); ctx.beginPath();
+                ctx.moveTo(bossLaser.x, boss.y); ctx.lineTo(bossLaser.x, CANVAS_HEIGHT); ctx.stroke(); ctx.setLineDash([]);
+            } else if (bossLaser.duration > 0) {
+                const laserW = bossLaser.width + Math.sin(bossLaser.duration * 0.5) * 40;
+                const coreCol = bossLaser.isSpecial ? '#ef4444' : '#fbbf24';
+                ctx.save(); ctx.globalAlpha = 0.8;
+                const grad = ctx.createLinearGradient(bossLaser.x - laserW/2, 0, bossLaser.x + laserW/2, 0);
+                grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(0.2, coreCol);
+                grad.addColorStop(0.5, '#fff'); grad.addColorStop(0.8, coreCol);
+                grad.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = grad;
+                ctx.fillRect(bossLaser.x - laserW/2, boss.y, laserW, CANVAS_HEIGHT);
+                ctx.restore();
+                ctx.fillStyle = '#fff'; ctx.fillRect(bossLaser.x - 20, boss.y, 40, CANVAS_HEIGHT);
+            }
+        }
+
+        for(let p of particles) {
+            ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI*2); ctx.fill();
+        }
+        ctx.globalAlpha = 1.0;
+
+        ctx.fillStyle = '#60a5fa';
+        for(let b of bullets) { const s = b.size || 3; ctx.fillRect(b.x - s/2, b.y, s, 14); }
+
+        for (let pb of playerBombs) {
+            ctx.save(); ctx.translate(pb.x, pb.y); ctx.rotate(stageTimer * 0.2);
+            drawStar(ctx, 0, 0, 6, pb.size, pb.size/2, '#60a5fa');
+            ctx.globalAlpha = 0.6;
+            drawStar(ctx, 0, 0, 6, pb.size + 10, pb.size/3, '#fff');
+            ctx.restore();
+        }
+        ctx.globalAlpha = 1.0;
+
+        for(let e of enemies) {
+            ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.timer * (e.type === 'DISK' ? 0.04 : 0.02));
+            if (e.type === 'SMALL') { drawStar(ctx, 0, 0, 4, 18, 7, '#ef4444'); drawStar(ctx, 0, 0, 4, 14, 5, '#450a0a'); } 
+            else { drawStar(ctx, 0, 0, 6, 35, 15, '#6366f1'); drawStar(ctx, 0, 0, 6, 28, 12, '#0f172a'); }
+            ctx.restore();
+        }
+
+        for(let it of items) {
+            ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(stageTimer * 0.05);
+            let col = '#fbbf24';
+            if(it.type === 'POWER') col = '#3b82f6';
+            if(it.type === 'BOMB') col = '#60a5fa';
+            drawStar(ctx, 0, 0, 4, 12, 6, col);
+            ctx.fillStyle = 'white'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+            ctx.fillText(it.type === 'POWER' ? 'P' : (it.type === 'BOMB' ? 'B' : '$'), 0, 4);
+            ctx.restore();
+        }
+
+        if (boss.active && boss.hp > 0) {
+            ctx.save(); ctx.translate(boss.x, boss.y);
+            const bossCol1 = boss.secondPhase ? '#ef4444' : '#dc2626';
+            const bossCol2 = boss.secondPhase ? '#f87171' : '#fcd34d';
+            ctx.globalAlpha = 0.3; ctx.rotate(-boss.timer * 0.02); drawStar(ctx, 0, 0, 8, 70 + Math.sin(boss.timer*0.1)*5, 40, bossCol1);
+            ctx.globalAlpha = 1.0; ctx.rotate(boss.timer * 0.01); drawStar(ctx, 0, 0, 5, 50, 20, boss.secondPhase ? '#f87171' : '#fbbf24');
+            ctx.restore();
+        }
+
+        for(let eb of enemyBullets) {
+            ctx.save(); ctx.translate(eb.x, eb.y); ctx.rotate(stageTimer * 0.1);
+            drawStar(ctx, 0, 0, 5, eb.size, eb.size/2.5, eb.color);
+            ctx.restore();
+        }
+
+        if (player.active) {
+            if (player.invincible % 4 < 2) {
+                ctx.save(); ctx.translate(player.x, player.y); ctx.rotate(player.angle);
+                if (player.bombActive > 0) {
+                    ctx.globalAlpha = 0.5;
+                    ctx.fillStyle = '#60a5fa'; ctx.beginPath(); ctx.arc(0,0, 40 + Math.sin(stageTimer*0.2)*10, 0, Math.PI*2); ctx.fill();
+                    ctx.globalAlpha = 1.0;
+                }
+                ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(0,0, 11, 0, Math.PI*2); ctx.fill();
+                ctx.globalCompositeOperation = 'destination-out'; ctx.beginPath(); ctx.arc(6, -3, 10, 0, Math.PI*2); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+                
+                const isSlow = keys['ShiftLeft'] || keys['ShiftRight'];
+                if(isSlow || player.bombActive > 0) {
+                    ctx.strokeStyle = 'white'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0,0, 5, 0, Math.PI*2); ctx.stroke();
+                    ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(0,0, 3.5, 0, Math.PI*2); ctx.fill();
+                }
+                ctx.restore();
+            }
+        }
+        ctx.restore();
+    }
+
+    function gameOver() {
+        if (gameState !== 'PLAYING') return;
+        gameState = 'OVER'; 
+        player.active = false; 
+        player.bombActive = 0; // ボム効果を即座に終了
+        player.invincible = 0;
+        bgm.pause();
+        
+        messageOverlay.innerHTML = `
+            <div id="overlay-content">
+                <h2 class="mb-2 text-red-500 font-bold text-xl">SESSION INTERRUPTED</h2>
+                <p class="mb-4 opacity-70">最終スコア: ${score}</p>
+                <button id="retry-btn" class="jazz-button mb-4">RETRY SESSION</button>
+            </div>
+        `;
+        messageOverlay.style.display = 'block';
+        document.getElementById('retry-btn').onclick = () => location.reload();
+    }
+
+    function victory() {
+        if (gameState !== 'PLAYING') return;
+        gameState = 'VICTORY'; 
+        boss.active = false; 
+        player.bombActive = 0; // ボム効果を即座に終了
+        player.invincible = 0;
+        bgm.pause();
+
+        messageOverlay.innerHTML = `
+            <div id="overlay-content">
+                <h2 class="mb-4 text-amber-400 font-bold text-2xl">CLIMAX REACHED</h2>
+                <p class="mb-4 opacity-70">最終スコア: ${score}</p>
+                <button id="encore-btn" class="jazz-button mb-4">ENCORE</button>
+            </div>
+        `;
+        messageOverlay.style.display = 'block';
+        document.getElementById('encore-btn').onclick = () => location.reload();
+    }
+
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+    startBtn.addEventListener('click', initGame);
+    loop();
+</script>
+</body>
+</html>
